@@ -85,7 +85,8 @@ The table below shows scores (100 tasks).
 <tr><td><b>Prism ML</b></td><td>Bonsai</td><td>2</td><td>9b</td><td>v2.1.25</td><td>96/100 (96%)</td></tr>
 <tr><td><b>Xiaomi</b></td><td>MiMo</td><td>2.6</td><td>9.4b</td><td>v2.1.25</td><td>95/100 (95%)</td></tr>
 <tr><td><b>Liquid AI</b></td><td>LFM</td><td>3</td><td>1.7b</td><td>v2.1.25</td><td>87/100 (87%)</td></tr>
-<tr><td><b>Thinking Machines Lab</b></td><td>Inkling</td><td>2 Small</td><td>594b total / 17b active</td><td>v2.1.25</td><td>97/100 (97%)</td></tr>
+<tr><td rowspan="2"><b>Thinking Machines Lab</b></td><td rowspan="2">Inkling</td><td>2 Small</td><td>594b total / 17b active</td><td>v2.1.25</td><td>97/100 (97%)</td></tr>
+<tr><td>2 Mini</td><td>26.4b</td><td>v2.1.27</td><td>95/100 (95%)</td></tr>
 <tr><td><b>Reflection AI</b></td><td>Beam</td><td>-</td><td>501b total / 23b active</td><td>v2.1.25</td><td>94/100 (94%)</td></tr>
 <tr><td><b>Muse</b></td><td>Spark</td><td>Open</td><td>816b total / 42b active</td><td>v2.1.25</td><td>98/100 (98%)</td></tr>
 <tr><td><b>Zhipu AI</b></td><td>GLM</td><td>4.7 Flash</td><td>32b</td><td>v2.1.25</td><td>91/100 (91%)</td></tr>
