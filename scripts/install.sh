@@ -72,6 +72,16 @@ if [ -z "$NPCPY_REQUIREMENTS" ]; then
     echo "  WARNING: could not fetch requirements.txt; npcpy install may use an unpinned version."
 fi
 
+# Tell the user how to finish this by hand later. The pinned file lives in
+# TMP_DIR (removed on exit), so point at the release URL instead of a path.
+manual_install_hint() {
+    if [ -n "$NPCPY_REQUIREMENTS" ]; then
+        echo "  Install it with: curl -fsSL ${REQUIREMENTS_URL} -o /tmp/npcsh-requirements.txt && python3 -m pip install -r /tmp/npcsh-requirements.txt"
+    else
+        echo "  Install it with: python3 -m pip install npcpy"
+    fi
+}
+
 mkdir -p "$INSTALL_DIR"
 
 install_binary() {
@@ -288,7 +298,8 @@ else
             PY="python3"
             ;;
         "skip|"*)
-            echo "  skipped. Install later with: python3 -m pip install -r requirements.txt"
+            echo "  skipped."
+            manual_install_hint
             ;;
     esac
 
@@ -300,7 +311,7 @@ else
             fi
         else
             echo "  WARNING: npcpy could not be installed automatically."
-            echo "  Install it manually: python3 -m pip install -r requirements.txt"
+            manual_install_hint
         fi
     fi
 fi
