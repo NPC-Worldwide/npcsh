@@ -7,6 +7,7 @@ inputs:
   - from_tag: ""
   - to_ref: ""
   - model: ""
+  - provider: ""
 steps:
   - name: gen_release_notes
     engine: python
@@ -17,6 +18,7 @@ steps:
       user_from_tag = context.get('from_tag', '').strip()
       user_to_ref = context.get('to_ref', '').strip() or ('main' if repo else 'HEAD')
       user_model = context.get('model', '').strip().strip("'\"").strip()
+      user_provider = context.get('provider', '').strip().strip("'\"").strip()
 
       def run_cmd(*args):
           r = subprocess.run(list(args), capture_output=True, text=True, timeout=60)
@@ -103,7 +105,8 @@ steps:
                   or getattr(_state, 'chat_model', None)
               )
               _provider = (
-                  getattr(npc, 'provider', None)
+                  user_provider
+                  or getattr(npc, 'provider', None)
                   or getattr(_team, 'provider', None)
                   or getattr(_state, 'chat_provider', None)
               )
