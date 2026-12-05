@@ -72,6 +72,16 @@ if [ -z "$NPCPY_REQUIREMENTS" ]; then
     echo "  WARNING: could not fetch requirements.txt; npcpy install may use an unpinned version."
 fi
 
+# Tell the user how to finish this by hand later. The pinned file lives in
+# TMP_DIR (removed on exit), so point at the release URL instead of a path.
+manual_install_hint() {
+    if [ -n "$NPCPY_REQUIREMENTS" ]; then
+        echo "  Install it with: curl -fsSL ${REQUIREMENTS_URL} -o /tmp/npcsh-requirements.txt && python3 -m pip install -r /tmp/npcsh-requirements.txt"
+    else
+        echo "  Install it with: python3 -m pip install npcpy"
+    fi
+}
+
 mkdir -p "$INSTALL_DIR"
 
 install_binary() {
@@ -91,10 +101,31 @@ install_binary() {
 install_binary "npcsh"
 install_binary "npc"
 
+# `npcshd` runs detached loops. Older releases did not publish it, so treat a
+# missing asset as "no daemon support" rather than failing the whole install.
+install_optional_binary() {
+    name="$1"
+    asset="${name}-${OS}-${ARCH}${EXT}"
+    url="https://github.com/${REPO}/releases/download/${TAG}/${asset}"
+    tmp_bin="${TMP_DIR}/${name}${EXT}"
+    install_path="${INSTALL_DIR}/${name}${EXT}"
+
+    if curl -fsSL "$url" -o "$tmp_bin" 2>/dev/null; then
+        chmod +x "$tmp_bin"
+        cp "$tmp_bin" "$install_path"
+        echo "  installed ${install_path}"
+    else
+        echo "  ${name} not published for this release; loops will not outlive the shell."
+    fi
+}
+
+install_optional_binary "npcshd"
+
 # macOS: if a downloaded binary is not signed, apply an ad-hoc signature so
 # Gatekeeper does not kill it on first run. Signed release binaries skip this.
 if [ "$OS" = "macos" ] && command -v codesign >/dev/null 2>&1; then
-    for bin in "${INSTALL_DIR}/npcsh" "${INSTALL_DIR}/npc"; do
+    for bin in "${INSTALL_DIR}/npcsh" "${INSTALL_DIR}/npc" "${INSTALL_DIR}/npcshd"; do
+        [ -f "$bin" ] || continue
         if ! codesign -v "$bin" >/dev/null 2>&1; then
             echo "  ad-hoc signing ${bin} for macOS..."
             codesign -s - -f "$bin" >/dev/null
@@ -267,7 +298,8 @@ else
             PY="python3"
             ;;
         "skip|"*)
-            echo "  skipped. Install later with: python3 -m pip install -r requirements.txt"
+            echo "  skipped."
+            manual_install_hint
             ;;
     esac
 
@@ -279,7 +311,7 @@ else
             fi
         else
             echo "  WARNING: npcpy could not be installed automatically."
-            echo "  Install it manually: python3 -m pip install -r requirements.txt"
+            manual_install_hint
         fi
     fi
 fi

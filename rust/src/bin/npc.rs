@@ -4,12 +4,11 @@ use npcsh::{
 };
 use std::path::PathBuf;
 
-const DEFAULT_HOST: &str = "127.0.0.1";
-const DEFAULT_PORT: &str = "5237";
-
 fn server_url() -> String {
-    std::env::var("NPCSH_SERVER_URL")
-        .unwrap_or_else(|_| format!("http://{DEFAULT_HOST}:{DEFAULT_PORT}"))
+    // Share the helper with `npcsh` so NPCSH_SERVER_PORT is honored here too.
+    // This used to hardcode 5237, which left `npc` talking to a stale backend
+    // whenever the port had been changed.
+    npcsh::server_url()
 }
 
 fn resolve_agent_tool(name: &str) -> Option<&'static str> {

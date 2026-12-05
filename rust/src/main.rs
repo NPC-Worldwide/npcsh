@@ -148,123 +148,6 @@ fn binary_hash() -> String {
     format!("{:x}", digest)[..8.min(format!("{:x}", digest).len())].to_string()
 }
 
-async fn ensure_server_running(
-    client: &reqwest::Client,
-    server_url: &str,
-) -> std::result::Result<(), String> {
-    if client
-        .get(server_url)
-        .timeout(std::time::Duration::from_secs(2))
-        .send()
-        .await
-        .is_ok()
-    {
-        return Ok(());
-    }
-
-    let python = std::env::var("NPCSH_BACKEND_PYTHON").unwrap_or_else(|_| "python3".to_string());
-
-    let teams_yaml = std::env::var("NPCSH_TEAM_YAML")
-        .unwrap_or_else(|_| shellexpand::tilde("~/.npcsh/teams.yaml").to_string());
-    let user_team_dir = shellexpand::tilde("~/.npcsh/npc_team").to_string();
-
-    let host = std::env::var("NPCSH_SERVER_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
-    let port = std::env::var("NPCSH_SERVER_PORT").unwrap_or_else(|_| "5237".to_string());
-
-    let mut cmd = tokio::process::Command::new(&python);
-    cmd.arg("-m")
-        .arg("npcpy.serve")
-        .arg("--host")
-        .arg(&host)
-        .arg("--port")
-        .arg(&port)
-        .arg("--dir")
-        .arg(&user_team_dir)
-        .arg("--teams-yaml")
-        .arg(&teams_yaml)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(false);
-
-    cmd.spawn()
-        .map_err(|e| format!("failed to spawn npcpy.serve: {e}"))?;
-
-    // A cold `npcpy.serve` import pulls in litellm/torch and takes ~10-15s
-    // before Flask can bind its port. Allow a generous budget (60s) and poll
-    // the cheap /api/health route instead of `/`, which 404s but still costs a
-    // full request round-trip.
-    let attempts = std::env::var("NPCSH_SERVER_STARTUP_ATTEMPTS")
-        .ok()
-        .and_then(|v| v.parse::<u32>().ok())
-        .unwrap_or(120);
-    let health_url = format!("{}/api/health", server_url.trim_end_matches('/'));
-
-    for _ in 0..attempts {
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        if client
-            .get(&health_url)
-            .timeout(std::time::Duration::from_secs(2))
-            .send()
-            .await
-            .map(|r| r.status().is_success())
-            .unwrap_or(false)
-        {
-            return Ok(());
-        }
-    }
-
-    Err(format!(
-        "npcpy server did not become reachable after spawn (waited {}s)",
-        attempts / 2
-    ))
-}
-
-async fn restart_server(
-    client: &reqwest::Client,
-    server_url: &str,
-) -> std::result::Result<(), String> {
-    let host = std::env::var("NPCSH_SERVER_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
-    let port = std::env::var("NPCSH_SERVER_PORT").unwrap_or_else(|_| "5237".to_string());
-
-    // Kill any existing process listening on the server port.
-    match tokio::process::Command::new("lsof")
-        .args(["-ti", &format!("tcp:{}", port)])
-        .output()
-        .await
-    {
-        Ok(output) if !output.stdout.is_empty() => {
-            let pids: Vec<u32> = String::from_utf8_lossy(&output.stdout)
-                .split_whitespace()
-                .filter_map(|s| s.parse().ok())
-                .collect();
-            for pid in pids {
-                let _ = tokio::process::Command::new("kill")
-                    .args(["-9", &pid.to_string()])
-                    .output()
-                    .await;
-            }
-        }
-        _ => {}
-    }
-
-    // Wait for the port to be free.
-    for _ in 0..20 {
-        if client
-            .get(server_url)
-            .timeout(std::time::Duration::from_millis(200))
-            .send()
-            .await
-            .is_err()
-        {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-    }
-
-    ensure_server_running(client, server_url).await
-}
-
 const CYAN: &str = "\x1b[36m";
 const PURPLE: &str = "\x1b[35m";
 const DIM: &str = "\x1b[90m";
@@ -777,11 +660,10 @@ async fn main() -> Result<()> {
 
     resolve_team_layout();
 
-    let server_url =
-        std::env::var("NPCSH_SERVER_URL").unwrap_or_else(|_| "http://127.0.0.1:5237".to_string());
+    let server_url = npcsh::server_url();
     let http_client = reqwest::Client::new();
 
-    if let Err(e) = ensure_server_running(&http_client, &server_url).await {
+    if let Err(e) = npcsh::server::ensure_server_running(&http_client, &server_url).await {
         eprintln!("{RED}Error: unable to reach or start npcpy server: {e}{RESET}");
         std::process::exit(1);
     }
@@ -1766,7 +1648,7 @@ async fn run_stream_turn(
                 attempt,
                 MAX_ATTEMPTS - 1
             );
-            if let Err(e) = restart_server(client, server_url).await {
+            if let Err(e) = npcsh::server::restart_server(client, server_url).await {
                 last_error = Some(npcrs::NpcError::Other(format!(
                     "failed to restart server: {e}"
                 )));
@@ -1906,7 +1788,7 @@ async fn run_interactive_stream_turn(
                 attempt,
                 MAX_ATTEMPTS - 1
             );
-            if let Err(e) = restart_server(client, server_url).await {
+            if let Err(e) = npcsh::server::restart_server(client, server_url).await {
                 last_error = Some(npcrs::NpcError::Other(format!(
                     "failed to restart server: {e}"
                 )));
