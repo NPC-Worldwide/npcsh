@@ -36,22 +36,27 @@ jobs:
             target: x86_64-unknown-linux-gnu
             shell_artifact: npcsh-linux-x86_64
             npc_artifact: npc-linux-x86_64
+            daemon_artifact: npcshd-linux-x86_64
           - os: ubuntu-22.04
             target: aarch64-unknown-linux-gnu
             shell_artifact: npcsh-linux-aarch64
             npc_artifact: npc-linux-aarch64
+            daemon_artifact: npcshd-linux-aarch64
           - os: macos-latest
             target: x86_64-apple-darwin
             shell_artifact: npcsh-macos-x86_64
             npc_artifact: npc-macos-x86_64
+            daemon_artifact: npcshd-macos-x86_64
           - os: macos-latest
             target: aarch64-apple-darwin
             shell_artifact: npcsh-macos-aarch64
             npc_artifact: npc-macos-aarch64
+            daemon_artifact: npcshd-macos-aarch64
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             shell_artifact: npcsh-windows-x86_64.exe
             npc_artifact: npc-windows-x86_64.exe
+            daemon_artifact: npcshd-windows-x86_64.exe
 
     runs-on: ${{ matrix.os }}
     steps:
@@ -98,10 +103,12 @@ jobs:
           if [[ "${{ matrix.target }}" == *"windows"* ]]; then
             cp rust/target/${{ matrix.target }}/release/npcsh.exe release/${{ matrix.shell_artifact }}
             cp rust/target/${{ matrix.target }}/release/npc.exe release/${{ matrix.npc_artifact }}
+            cp rust/target/${{ matrix.target }}/release/npcshd.exe release/${{ matrix.daemon_artifact }}
           else
             cp rust/target/${{ matrix.target }}/release/npcsh release/${{ matrix.shell_artifact }}
             cp rust/target/${{ matrix.target }}/release/npc release/${{ matrix.npc_artifact }}
-            chmod +x release/${{ matrix.shell_artifact }} release/${{ matrix.npc_artifact }}
+            cp rust/target/${{ matrix.target }}/release/npcshd release/${{ matrix.daemon_artifact }}
+            chmod +x release/${{ matrix.shell_artifact }} release/${{ matrix.npc_artifact }} release/${{ matrix.daemon_artifact }}
           fi
 
       - name: Sign macOS binaries
@@ -116,6 +123,7 @@ jobs:
             echo "No signing certificate provided; applying ad-hoc signature."
             codesign -s - -f release/${{ matrix.shell_artifact }}
             codesign -s - -f release/${{ matrix.npc_artifact }}
+            codesign -s - -f release/${{ matrix.daemon_artifact }}
             exit 0
           fi
           echo "$MACOS_CERTIFICATE" | base64 --decode > certificate.p12
@@ -126,6 +134,7 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$MACOS_KEYCHAIN_PASSWORD" build.keychain || true
           /usr/bin/codesign --force -s "Developer ID Application" release/${{ matrix.shell_artifact }}
           /usr/bin/codesign --force -s "Developer ID Application" release/${{ matrix.npc_artifact }}
+          /usr/bin/codesign --force -s "Developer ID Application" release/${{ matrix.daemon_artifact }}
           rm certificate.p12
 
       - name: Package .deb (x86_64 Linux only)
@@ -155,6 +164,7 @@ jobs:
           files: |
             release/${{ matrix.shell_artifact }}
             release/${{ matrix.npc_artifact }}
+            release/${{ matrix.daemon_artifact }}
             release/*.deb
 
       - name: Upload binary artifacts

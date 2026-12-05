@@ -166,7 +166,9 @@ fn service_install(team_dir: &str, db_path: &str, server_url: &str) -> Result<()
                     .replace('&', "&amp;")
                     .replace('<', "&lt;")
                     .replace('>', "&gt;");
-                out.push_str(&format!("        <key>{k}</key>\n        <string>{esc}</string>\n"));
+                out.push_str(&format!(
+                    "        <key>{k}</key>\n        <string>{esc}</string>\n"
+                ));
             }
             out.push_str("    </dict>\n");
             out
@@ -380,8 +382,7 @@ Each team gets its own daemon."
             rt.block_on(async {
                 if npcsh::daemon::is_alive(&db, &team).await {
                     eprintln!("npcshd: handing off from the running ad-hoc daemon");
-                    let _ =
-                        npcsh::daemon::request(&db, &team, &daemon::Request::Shutdown).await;
+                    let _ = npcsh::daemon::request(&db, &team, &daemon::Request::Shutdown).await;
                     for _ in 0..40 {
                         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                         if !npcsh::daemon::is_alive(&db, &team).await {
@@ -493,7 +494,9 @@ async fn run(args: Vec<String>) -> Result<(), String> {
             let _ = writeln!(
                 std::io::stderr(),
                 "npcshd: a daemon for team {} is already running (pid {}), reachable={}",
-                team_dir, holder, reachable
+                team_dir,
+                holder,
+                reachable
             );
             if !reachable {
                 let _ = writeln!(

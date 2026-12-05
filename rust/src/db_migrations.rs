@@ -2,6 +2,7 @@ use crate::npcsh_home;
 use nql::compiler::{Compiler, Target};
 use rusqlite::{Connection, params};
 use std::fs;
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -122,15 +123,65 @@ fn prompt_proceed(pending: &[(String, PathBuf)]) -> bool {
             eprintln!("  - {}", name);
         }
     }
+    // Without a terminal there is nobody to answer the prompt. Reading stdin
+    // would either block or return EOF (which used to be reported as "declined
+    // by user"), so say what is actually wrong and how to proceed.
+    if !std::io::stdin().is_terminal() {
+        eprintln!(
+            "\nThis migration must be confirmed, but stdin is not a terminal.\n\
+             Re-run interactively, or approve non-interactively with:\n\
+             \x20 NPCSH_MIGRATIONS_AUTO_CONFIRM=1 <command>"
+        );
+        return false;
+    }
+
     eprint!("PROCEED? [y/N] ");
     let _ = std::io::Write::flush(&mut std::io::stderr());
 
     let mut line = String::new();
-    if std::io::stdin().read_line(&mut line).is_err() {
-        return false;
+    match std::io::stdin().read_line(&mut line) {
+        Ok(0) => {
+            eprintln!("\nNo confirmation received (stdin closed).");
+            return false;
+        }
+        Ok(_) => {}
+        Err(e) => {
+            eprintln!("\nCould not read confirmation: {e}");
+            return false;
+        }
     }
     matches!(line.trim().to_lowercase().as_str(), "y" | "yes")
 }
+
+/// Base `conversation_history` schema.
+///
+/// Migrations assume this table exists, but on a brand-new install the SQLite
+/// file is created empty, so the first migration failed with
+/// "no such table: conversation_history" before the writer ever ran.
+/// Creating the base table up front makes a first run behave like an upgrade.
+const BASE_SCHEMA_SQL: &str = "
+CREATE TABLE IF NOT EXISTS conversation_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id TEXT UNIQUE,
+    timestamp TEXT,
+    role TEXT,
+    content TEXT,
+    conversation_id TEXT,
+    directory_path TEXT,
+    model TEXT,
+    provider TEXT,
+    npc TEXT,
+    team TEXT,
+    reasoning_content TEXT,
+    tool_calls TEXT,
+    tool_results TEXT,
+    parent_message_id TEXT,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    cost VARCHAR(50),
+    interrupted INTEGER DEFAULT 0
+);
+";
 
 pub fn run_migrations(db_path: &str) -> Result<(), String> {
     let spinner = start_spinner("checking database migrations");
@@ -143,6 +194,11 @@ pub fn run_migrations(db_path: &str) -> Result<(), String> {
     conn.execute_batch(MIGRATIONS_TABLE_SQL)
         .map_err(|e| format!("failed to create schema_migrations table: {e}"))?;
 
+    // Ensure the base schema exists so migrations can run against a fresh
+    // database. Idempotent on existing installs.
+    conn.execute_batch(BASE_SCHEMA_SQL)
+        .map_err(|e| format!("failed to create base schema: {e}"))?;
+
     let pending = pending_migrations(&conn, &migrations_dir)?;
 
     stop_spinner(spinner);
@@ -152,7 +208,10 @@ pub fn run_migrations(db_path: &str) -> Result<(), String> {
     }
 
     if !prompt_proceed(&pending) {
-        return Err("database migration declined by user".to_string());
+        return Err(
+            "database migration was not confirmed; set NPCSH_MIGRATIONS_AUTO_CONFIRM=1 to apply it non-interactively"
+                .to_string(),
+        );
     }
 
     let spinner = start_spinner("applying database migrations");

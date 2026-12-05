@@ -91,10 +91,31 @@ install_binary() {
 install_binary "npcsh"
 install_binary "npc"
 
+# `npcshd` runs detached loops. Older releases did not publish it, so treat a
+# missing asset as "no daemon support" rather than failing the whole install.
+install_optional_binary() {
+    name="$1"
+    asset="${name}-${OS}-${ARCH}${EXT}"
+    url="https://github.com/${REPO}/releases/download/${TAG}/${asset}"
+    tmp_bin="${TMP_DIR}/${name}${EXT}"
+    install_path="${INSTALL_DIR}/${name}${EXT}"
+
+    if curl -fsSL "$url" -o "$tmp_bin" 2>/dev/null; then
+        chmod +x "$tmp_bin"
+        cp "$tmp_bin" "$install_path"
+        echo "  installed ${install_path}"
+    else
+        echo "  ${name} not published for this release; loops will not outlive the shell."
+    fi
+}
+
+install_optional_binary "npcshd"
+
 # macOS: if a downloaded binary is not signed, apply an ad-hoc signature so
 # Gatekeeper does not kill it on first run. Signed release binaries skip this.
 if [ "$OS" = "macos" ] && command -v codesign >/dev/null 2>&1; then
-    for bin in "${INSTALL_DIR}/npcsh" "${INSTALL_DIR}/npc"; do
+    for bin in "${INSTALL_DIR}/npcsh" "${INSTALL_DIR}/npc" "${INSTALL_DIR}/npcshd"; do
+        [ -f "$bin" ] || continue
         if ! codesign -v "$bin" >/dev/null 2>&1; then
             echo "  ad-hoc signing ${bin} for macOS..."
             codesign -s - -f "$bin" >/dev/null

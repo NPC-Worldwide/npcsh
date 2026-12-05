@@ -1,2 +1,6 @@
 # Python backend for npcsh.
-npcpy==2.1.17
+#
+# npcpy pins its own litellm version; since 2.1.30 that is litellm==1.111.0,
+# which ships LiteLLM's Rust core as a compiled extension inside the wheel.
+# Do not add a separate litellm pin here or it will fight npcpy's.
+npcpy==2.1.30

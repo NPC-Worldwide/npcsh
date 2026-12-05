@@ -9,6 +9,7 @@ pub mod live_persist;
 pub mod loop_runner;
 pub mod markdown;
 pub mod mcp_server;
+pub mod server;
 pub mod stream_client;
 pub mod team_sync;
 
@@ -23,6 +24,30 @@ const PREF_FILE: &str = ".NPCSH_PREFERRED_TEAM_NAME";
 const AGENTS_TEAM_DIR: &str = ".npcsh_team";
 
 static RESOLVED_TEAM_DIR: OnceLock<String> = OnceLock::new();
+
+/// Port the npcpy backend listens on (default 5237).
+pub fn server_port() -> String {
+    std::env::var("NPCSH_SERVER_PORT").unwrap_or_else(|_| "5237".to_string())
+}
+
+/// Host the npcpy backend binds to (default 127.0.0.1).
+pub fn server_host() -> String {
+    std::env::var("NPCSH_SERVER_HOST").unwrap_or_else(|_| "127.0.0.1".to_string())
+}
+
+/// Base URL of the npcpy backend.
+///
+/// `NPCSH_SERVER_URL` wins when set. Otherwise the URL is derived from
+/// `NPCSH_SERVER_HOST`/`NPCSH_SERVER_PORT`, so changing the port cannot leave
+/// the client pointing at the old one.
+pub fn server_url() -> String {
+    if let Ok(url) = std::env::var("NPCSH_SERVER_URL") {
+        if !url.trim().is_empty() {
+            return url;
+        }
+    }
+    format!("http://{}:{}", server_host(), server_port())
+}
 
 pub fn set_resolved_team_dir(dir: String) -> std::result::Result<(), String> {
     RESOLVED_TEAM_DIR.set(dir)
