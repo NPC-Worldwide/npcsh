@@ -53,6 +53,28 @@ def _benchmark_dir() -> Path:
     return Path(os.environ.get("NPCSH_BENCHMARK_DIR", os.path.expanduser("~/.npcsh")))
 
 
+def _resolve_team_dir() -> str | None:
+    """Absolute path to the npc_team the benchmark should use.
+
+    Order: NPCSH_BENCHMARK_TEAM env override -> repo-relative `npcsh/npc_team`
+    -> the bundled team inside the installed package. Returned path must exist.
+    """
+    override = os.environ.get("NPCSH_BENCHMARK_TEAM")
+    candidates = []
+    if override:
+        candidates.append(os.path.expanduser(override))
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates.append(os.path.join(os.path.dirname(here), "npc_team"))
+    candidates.append(os.path.join(here, "npc_team"))
+    for c in candidates:
+        if c and os.path.isdir(c):
+            return c
+    return None
+
+
+_TEAM_DIR = _resolve_team_dir()
+
+
 def _history_db_path() -> str:
     """History DB used by the benchmark runner; defaults inside NPCSH_BENCHMARK_DIR."""
     return os.environ.get("NPCSH_HISTORY_DB", str(_benchmark_dir() / "npcsh_history.db"))
@@ -395,7 +417,15 @@ def _run_npcsh_attempt(
     # Pass the instruction directly to the Rust binary via its -c / --command flag.
     print(f"  [npcsh] {instruction[:80]}... (cwd={work_dir}) conv={conversation_id}", flush=True)
 
-    cmd = [_NPCSH_BIN, "--skip-migrations", "-c", instruction]
+    # Pin the team explicitly. `real_user_home()` (rust/src/lib.rs) deliberately
+    # ignores $HOME and reads the real OS home via getpwuid, so the throwaway
+    # HOME set above does NOT isolate team discovery. Without an explicit
+    # --team, the binary falls through to select_team_path(), which prompts on
+    # stdin when >1 team is registered -> the benchmark hangs forever.
+    cmd = [_NPCSH_BIN, "--skip-migrations"]
+    if _TEAM_DIR:
+        cmd += ["--team", _TEAM_DIR]
+    cmd += ["-c", instruction]
     output_lines = []
     hard_deadline = time.time() + attempt_timeout + 5.0
 
