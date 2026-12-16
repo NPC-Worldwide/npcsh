@@ -31,15 +31,42 @@ Ask a question:
 npcsh> what process is listening on port 5337?
 ```
 
-Delegate to a coding agent:
+Delegate to a specific agent:
 ```bash
-npcsh> @corca refactor the auth module and add tests
+npcsh> @<agent_name> refactor this module and add tests
 ```
 
 Open the Git TUI after changes:
 ```bash
 npcsh> /git
 ```
+Use built-in jinxes like `release_notes`
+```bash
+npcsh>release_notes repo='NPC-Worldwide/npcsh' model='inkling-2-mini:latest' provider='ollama'
+```
+Or define your own and invoke them.
+
+Set up a loop
+```bash
+npcsh>/loop <loop details>
+```
+Reattach to a prior session, which will launch a terminal ui that shows you the prior sessions in the same folder.
+```bash
+npcsh>/reattach
+```
+
+
+
+
+
+Skip tool permission prompts with yolo mode:
+```bash
+npcsh> /yolo
+```
+Auto-accept all tool permissions for the session. Toggle again with `/yolo` to restore prompts.
+
+
+
 
 ---
 
@@ -47,8 +74,9 @@ npcsh> /git
 
 The benchmark suite measures how well a model can drive `npcsh` as an agentic shell. It covers 100 tasks across 10 categories, from basic shell commands and file operations to multi-step workflows, debugging, git, and scripting. Each task is scored pass/fail by an automated verifier.
 
-<details>
-<summary><b>Scores (100 tasks)</b></summary>
+The table below shows scores (100 tasks).
+
+### Scores (100 tasks)
 
 <table>
 <tr><th>Maker</th><th>Family</th><th>Model</th><th>Params</th><th>Version</th><th>Score</th></tr>
@@ -91,8 +119,6 @@ The benchmark suite measures how well a model can drive `npcsh` as an agentic sh
 <tr><td><b>Zhipu AI</b></td><td>GLM</td><td>4.7 Flash</td><td>32b</td><td>v2.1.25</td><td>91/100 (91%)</td></tr>
 </table>
 
-</details>
-
 For a more comprehensive view of npcsh's capabilities and the NPC Context-Agent-Tool data layer, see [ALARA for Agents: Least-Privilege Context Engineering Through Portable Composable Multi-Agent Teams](https://arxiv.org/abs/2603.20380).  
 
 To view traces from benchmark runs for the above models, check out [npcsh-traces](https://hf.co/npc-worldwide).
@@ -107,7 +133,7 @@ To view traces from benchmark runs for the above models, check out [npcsh-traces
 curl -fsSL https://enpisi.com/install-npcsh.sh | sh
 ```
 
-This downloads the latest `npcsh` and `npc` Rust binaries — plus `npcshd` when the release publishes it — into `~/.npcsh/bin`, adds that directory to your PATH in your shell rc file, and walks you through installing the `npcpy` Python backend: offering any existing virtualenvs it finds, or a fresh one via `uv`, `pyenv`, or `python3 -m venv`. Then run `npcsh`.
+This downloads the latest `npcsh` and `npc` Rust binaries for your platform into `~/.npcsh/bin`, adds that directory to your PATH in your shell rc file, and walks you through installing the `npcpy` Python backend — offering any existing virtualenvs it finds, or a fresh one via `uv`, `pyenv`, or `python3 -m venv`. Then run `npcsh`.
 
 See [Python backend (npcpy)](#python-backend-npcpy) below for details on that requirement.
 
@@ -135,20 +161,9 @@ By default `npcsh` runs `python3 -m npcpy.serve` on `127.0.0.1:5237`. If `npcpy`
 export NPCSH_BACKEND_PYTHON=/path/to/python
 ```
 
-The server bind address can be changed with `NPCSH_SERVER_HOST` and `NPCSH_SERVER_PORT`. Changing
-the port moves both the backend and the client; set `NPCSH_SERVER_URL` only to point at a backend
-running elsewhere.
+The server bind address can be changed with `NPCSH_SERVER_HOST` and `NPCSH_SERVER_PORT`.
 
-Startup fails immediately, naming the interpreter, when `NPCSH_BACKEND_PYTHON` is not a runnable
-Python or does not have `npcpy` installed. If the backend starts but never becomes reachable, the
-error includes the tail of `~/.npcsh/logs/npcpy-server.log` — usually a slow first import or a
-port already held by a stale process.
-
-A cold start imports `litellm` and `torch` and takes 10–15 s; later starts are near-instant.
-
-Pending schema migrations prompt for confirmation before they run. In a non-interactive context
-(CI, piped stdin) the prompt cannot be answered, so startup stops and says so; set
-`NPCSH_MIGRATIONS_AUTO_CONFIRM=1` to approve them unattended.
+If startup fails with `failed to spawn npcpy.serve` or `npcpy server did not become reachable after spawn`, the selected Python does not have `npcpy` installed, or the port is already taken by a stale server process.
 
 ### Keeping up to date
 

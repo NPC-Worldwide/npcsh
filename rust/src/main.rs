@@ -27,6 +27,10 @@ use npcsh::{
     stream_client, team_sync,
 };
 
+/// When enabled, permission prompts auto-accept with "Yes (session)".
+/// Toggled by `--yolo` on startup or `/yolo` during the session.
+static YOLO_MODE: AtomicBool = AtomicBool::new(false);
+
 /// Locate the `npcshd` binary next to the current executable, then on PATH.
 fn npcshd_path() -> Option<std::path::PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
@@ -415,6 +419,7 @@ enum CoreCmd {
     Sync,
     Update,
     Verbose,
+    Yolo,
     Exit,
     Help,
     Jinxes,
@@ -582,6 +587,12 @@ const CORE_COMMANDS: &[CommandDef] = &[
         cmd: CoreCmd::Verbose,
     },
     CommandDef {
+        name: "/yolo",
+        category: "System Commands",
+        description: "Toggle yolo mode (auto-accept tool permissions)",
+        cmd: CoreCmd::Yolo,
+    },
+    CommandDef {
         name: "/exit",
         category: "Info",
         description: "Exit npcsh",
@@ -678,6 +689,11 @@ async fn main() -> Result<()> {
     let cli_model = arg_value(&args, &["-m", "--model"]);
     let cli_provider = arg_value(&args, &["-p", "--provider"]);
     let cli_command = arg_value(&args, &["-c", "--command"]);
+
+    if args.iter().any(|a| a == "--yolo") {
+        YOLO_MODE.store(true, Ordering::Relaxed);
+        eprintln!("{YELLOW}Yolo mode enabled: tool permission prompts auto-accepted{RESET}");
+    }
 
     if args.iter().any(|a| a == "--refresh") {
         let db_path = shellexpand::tilde("~/npcsh_history.db").to_string();
@@ -2015,6 +2031,10 @@ fn ask_permission(prompt: &str) -> String {
         return "Yes (session)".to_string();
     }
 
+    if YOLO_MODE.load(Ordering::Relaxed) {
+        return "Yes (session)".to_string();
+    }
+
     use crossterm::{
         ExecutableCommand,
         cursor::MoveTo,
@@ -2476,6 +2496,16 @@ async fn dispatch_core_command(
             run_verbose_command();
             CoreDispatch::Handled
         }
+        CoreCmd::Yolo => {
+            let enabled = !YOLO_MODE.load(Ordering::Relaxed);
+            YOLO_MODE.store(enabled, Ordering::Relaxed);
+            if enabled {
+                eprintln!("{YELLOW}Yolo mode enabled: tool permission prompts auto-accepted{RESET}");
+            } else {
+                eprintln!("{YELLOW}Yolo mode disabled: tool permission prompts restored{RESET}");
+            }
+            CoreDispatch::Handled
+        }
 
         CoreCmd::Jinx(jinx_name) => {
             run_jinx_command(kernel, *current_pid, jinx_name, rest).await;
@@ -2732,6 +2762,7 @@ fn print_cli_help() {
     println!("  -m, --model <model>        Override the model for the active NPC");
     println!("  -p, --provider <provider>  Override the provider for the active NPC");
     println!("  -c, --command <text>       Run a one-shot agent loop for <text> and exit");
+    println!("      --yolo                 Auto-accept all tool permission prompts");
     println!("      --refresh              Clear and re-sync jinxes and NPCs");
     println!();
     println!("ENVIRONMENT:");
@@ -3473,6 +3504,10 @@ const SHELL_BUILTINS: &[&str] = &[
     "ulimit", "umask", "type", "hash", "true", "false",
 ];
 
+/// Commands that exist on PATH but are *not* useful as shell commands in
+/// npcsh (e.g. /usr/bin/what). They should fall through to the LLM instead.
+const PATH_FALSE_POSITIVES: &[&str] = &["what"];
+
 fn is_bash_command(input: &str) -> bool {
     let parts: Vec<&str> = input.split_whitespace().collect();
     if parts.is_empty() {
@@ -3483,6 +3518,10 @@ fn is_bash_command(input: &str) -> bool {
 
     if SHELL_BUILTINS.contains(&cmd) {
         return true;
+    }
+
+    if PATH_FALSE_POSITIVES.contains(&cmd) {
+        return false;
     }
 
     if let Ok(output) = std::process::Command::new("which").arg(cmd).output() {
@@ -3500,6 +3539,9 @@ fn looks_like_bash(input: &str) -> bool {
     }
     if SHELL_BUILTINS.contains(&cmd) {
         return true;
+    }
+    if PATH_FALSE_POSITIVES.contains(&cmd) {
+        return false;
     }
     if cmd.contains('/') {
         return std::path::Path::new(cmd).is_file();
@@ -4693,5 +4735,24 @@ mod tests {
     fn input_hint_no_hint_in_chat_mode() {
         let jinx_names: &[String] = &[];
         assert_eq!(input_hint("ls -la", Mode::Chat, jinx_names), None);
+    }
+
+    #[test]
+    fn what_is_not_bash() {
+        assert!(!is_bash_command("what"));
+        assert!(!is_bash_command("what is the weather"));
+        assert!(!looks_like_bash("what"));
+    }
+
+    #[test]
+    fn which_is_bash() {
+        assert!(is_bash_command("which python"));
+    }
+
+    #[test]
+    fn yolo_mode_auto_accepts_permissions() {
+        YOLO_MODE.store(true, Ordering::Relaxed);
+        assert_eq!(ask_permission("allow shell tool?"), "Yes (session)");
+        YOLO_MODE.store(false, Ordering::Relaxed);
     }
 }

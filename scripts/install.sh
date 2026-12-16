@@ -121,12 +121,16 @@ install_optional_binary() {
 
 install_optional_binary "npcshd"
 
-# macOS: if a downloaded binary is not signed, apply an ad-hoc signature so
-# Gatekeeper does not kill it on first run. Signed release binaries skip this.
-if [ "$OS" = "macos" ] && command -v codesign >/dev/null 2>&1; then
+# macOS: downloaded binaries carry the com.apple.quarantine attribute from
+# the browser/curl download, which Gatekeeper enforces even for validly signed
+# binaries that are not notarized. Strip the quarantine bit automatically; if
+# the binary is unsigned for any reason, apply an ad-hoc signature as a last
+# resort so dyld will run it.
+if [ "$OS" = "macos" ]; then
     for bin in "${INSTALL_DIR}/npcsh" "${INSTALL_DIR}/npc" "${INSTALL_DIR}/npcshd"; do
         [ -f "$bin" ] || continue
-        if ! codesign -v "$bin" >/dev/null 2>&1; then
+        xattr -dr com.apple.quarantine "$bin" 2>/dev/null || true
+        if command -v codesign >/dev/null 2>&1 && ! codesign -v "$bin" >/dev/null 2>&1; then
             echo "  ad-hoc signing ${bin} for macOS..."
             codesign -s - -f "$bin" >/dev/null
         fi

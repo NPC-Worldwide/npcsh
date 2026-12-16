@@ -117,25 +117,54 @@ jobs:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
           MACOS_KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
+          MACOS_NOTARIZATION_APPLE_ID: ${{ secrets.MACOS_NOTARIZATION_APPLE_ID }}
+          MACOS_NOTARIZATION_PASSWORD: ${{ secrets.MACOS_NOTARIZATION_PASSWORD }}
+          MACOS_NOTARIZATION_TEAM_ID: ${{ secrets.MACOS_NOTARIZATION_TEAM_ID }}
         shell: bash
         run: |
+          sign_all() {
+            local sig="$1"
+            local extra="${2:-}"
+            for bin in release/${{ matrix.shell_artifact }} release/${{ matrix.npc_artifact }} release/${{ matrix.daemon_artifact }}; do
+              [ -f "$bin" ] || continue
+              /usr/bin/codesign --force -s "$sig" --timestamp $extra "$bin"
+            done
+          }
+
           if [ -z "$MACOS_CERTIFICATE" ]; then
             echo "No signing certificate provided; applying ad-hoc signature."
-            codesign -s - -f release/${{ matrix.shell_artifact }}
-            codesign -s - -f release/${{ matrix.npc_artifact }}
-            codesign -s - -f release/${{ matrix.daemon_artifact }}
+            sign_all "-"
             exit 0
           fi
+
           echo "$MACOS_CERTIFICATE" | base64 --decode > certificate.p12
           security create-keychain -p "$MACOS_KEYCHAIN_PASSWORD" build.keychain || true
           security default-keychain -s build.keychain
           security unlock-keychain -p "$MACOS_KEYCHAIN_PASSWORD" build.keychain
-          security import certificate.p12 -k build.keychain -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign || true
+          security import certificate.p12 -k build.keychain -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/xcrun -T /usr/bin/altool || true
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$MACOS_KEYCHAIN_PASSWORD" build.keychain || true
-          /usr/bin/codesign --force -s "Developer ID Application" release/${{ matrix.shell_artifact }}
-          /usr/bin/codesign --force -s "Developer ID Application" release/${{ matrix.npc_artifact }}
-          /usr/bin/codesign --force -s "Developer ID Application" release/${{ matrix.daemon_artifact }}
           rm certificate.p12
+
+          sign_all "Developer ID Application" "--options runtime --entitlements rust/entitlements.plist"
+
+          if [ -n "$MACOS_NOTARIZATION_APPLE_ID" ] && [ -n "$MACOS_NOTARIZATION_PASSWORD" ] && [ -n "$MACOS_NOTARIZATION_TEAM_ID" ]; then
+            echo "Notarizing macOS binaries..."
+            for bin in release/${{ matrix.shell_artifact }} release/${{ matrix.npc_artifact }} release/${{ matrix.daemon_artifact }}; do
+              [ -f "$bin" ] || continue
+              zip="${bin}.zip"
+              rm -f "$zip"
+              ditto -c -k --keepParent "$bin" "$zip"
+              xcrun notarytool submit "$zip" \
+                --apple-id "$MACOS_NOTARIZATION_APPLE_ID" \
+                --team-id "$MACOS_NOTARIZATION_TEAM_ID" \
+                --password "$MACOS_NOTARIZATION_PASSWORD" \
+                --wait
+              xcrun stapler staple "$bin"
+              rm -f "$zip"
+            done
+          else
+            echo "No notarization secrets provided; signed binaries will still trigger Gatekeeper for curl installs."
+          fi
 
       - name: Package .deb (x86_64 Linux only)
         if: matrix.target == 'x86_64-unknown-linux-gnu'
