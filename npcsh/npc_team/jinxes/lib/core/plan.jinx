@@ -94,7 +94,7 @@ steps:
 
       Break this into 3-10 concrete steps. Each step should be:
       - Clear and specific
-      - Include likely tools (shell, edit_file, web_search, etc.)
+      - Include likely tools (shell, read, write, web_search, etc.)
       - Risk level: safe (read-only), moderate (edits), dangerous (destructive)
 
       Return ONLY JSON in this format:
@@ -104,7 +104,7 @@ steps:
         "steps": [
           {{"id": 1, "description": "Check current state", "tools": ["shell"], "risk": "safe"}},
           {{"id": 2, "description": "Create backup", "tools": ["shell"], "risk": "safe"}},
-          {{"id": 3, "description": "Edit config", "tools": ["edit_file"], "risk": "moderate"}}
+          {{"id": 3, "description": "Edit config", "tools": ["write"], "risk": "moderate"}}
         ]
       }}
 

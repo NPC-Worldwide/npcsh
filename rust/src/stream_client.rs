@@ -153,6 +153,10 @@ async fn call_stream_inner(
         "messages": request.messages,
         "commandstr": request.commandstr,
         "npc": request.npc,
+        "team_dir": request
+            .registered_teams
+            .as_ref()
+            .and_then(|teams| teams.first()),
         "registered_teams": request.registered_teams,
         "conversationId": request.conversation_id,
         "currentPath": request.current_path,

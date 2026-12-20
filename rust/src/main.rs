@@ -796,6 +796,7 @@ async fn main() -> Result<()> {
             &http_client,
             &server_url,
             cmd.as_str(),
+            false,
         )
         .await;
     }

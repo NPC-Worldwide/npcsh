@@ -281,12 +281,10 @@ fn select_team_path(teams: &[(String, String)]) -> Option<String> {
 }
 
 pub fn find_team_dir() -> String {
-    if let Some(resolved) = RESOLVED_TEAM_DIR.get() {
-        return resolved.clone();
-    }
-
     let registered = load_registered_teams();
 
+    // An explicit CLI team is authoritative, including when a preference was
+    // resolved before argument parsing. This matters for CLI subagent calls.
     let args: Vec<String> = std::env::args().collect();
     if let Some(pos) = args.iter().position(|a| a == "--team") {
         if let Some(val) = args.get(pos + 1) {
@@ -299,6 +297,10 @@ pub fn find_team_dir() -> String {
             }
             return val.clone();
         }
+    }
+
+    if let Some(resolved) = RESOLVED_TEAM_DIR.get() {
+        return resolved.clone();
     }
 
     if std::path::Path::new("./npc_team").exists() {
@@ -732,8 +734,8 @@ pub async fn exec_jinx_file(jinx_file: &str, args: &[&str]) -> Result<()> {
         }
     }
 
-    // Boot the full team like npcpy does, so every sub-jinx and the lead NPC are available.
-    let team_dir = resolve_team_layout().unwrap_or_else(|| ".".to_string());
+    // Use the same explicit --team / saved preference resolution as agent calls.
+    let team_dir = find_team_dir();
     let team = load_team_from_directory(&team_dir)?;
     let available_jinxes = team.jinxes.clone();
 
@@ -973,59 +975,55 @@ pub fn init_team(dir: &str) -> Result<()> {
         copy_dir(std::path::Path::new(&global_jinxes), &dest_lib);
     }
 
-    let forenpc = "#!/usr/bin/env npc\n\
-name: forenpc\n\
-primary_directive: You are the team coordinator. Delegate tasks to specialists and synthesize results.\n\
-model: qwen3.5:2b\n\
-provider: ollama\n\
+    let enpisi = "#!/usr/bin/env npc\n\
+name: enpisi\n\
+primary_directive: You are the team orchestrator. Delegate focused tasks to specialists with `npc --team /absolute/team -n NAME --capture \"complete task\"`, inspect their results, and synthesize the answer.\n\
 jinxes:\n\
-  - sh\n\
-  - python\n\
-  - edit_file\n\
-  - load_file\n\
-  - web_search\n\
-  - file_search\n\
-  - delegate\n";
-    let fp = team_dir.join("forenpc.npc");
-    std::fs::write(&fp, forenpc).unwrap();
+  - read\n\
+  - shell\n\
+  - chat\n\
+  - stop\n";
+    let fp = team_dir.join("enpisi.npc");
+    std::fs::write(&fp, enpisi).unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&fp, std::fs::Permissions::from_mode(0o755)).ok();
     }
 
-    let coder = "#!/usr/bin/env npc\n\
-name: coder\n\
-primary_directive: You are a coding specialist. Write, debug, and refactor code. Run tests. Edit files.\n\
-model: qwen3.5:2b\n\
-provider: ollama\n\
+    let corca = "#!/usr/bin/env npc\n\
+name: corca\n\
+primary_directive: You are the coding specialist. Inspect repositories, implement and debug code, and run focused checks. Do not recursively delegate; report changes and validation.\n\
 jinxes:\n\
-  - sh\n\
-  - python\n\
-  - edit_file\n\
-  - load_file\n\
-  - file_search\n";
-    let cp = team_dir.join("coder.npc");
-    std::fs::write(&cp, coder).unwrap();
+  - read\n\
+  - write\n\
+  - shell\n\
+  - py\n\
+  - execute\n\
+  - file_search\n\
+  - chat\n\
+  - stop\n";
+    let cp = team_dir.join("corca.npc");
+    std::fs::write(&cp, corca).unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&cp, std::fs::Permissions::from_mode(0o755)).ok();
     }
 
-    let ctx = "context: A development team.\nforenpc: forenpc\n";
+    let ctx = "context: A development team.\nforenpc: enpisi\n";
     std::fs::write(team_dir.join("team.ctx"), ctx).unwrap();
 
     println!("Created npc_team/ at {}", team_dir.display());
-    println!("  forenpc.npc — coordinator");
-    println!("  coder.npc   — coding specialist");
+    println!("  enpisi.npc  — orchestrator");
+    println!("  corca.npc   — coding specialist");
     println!("  team.ctx    — team context");
     println!();
     println!("Run npcsh to start, or:");
-    println!("  npc {} 'what can you do?'", fp.display());
+    println!("  npc --team {} \"what can you do?\"", team_dir.display());
     println!(
-        "  npc {} 'list all TODO comments in this project'",
-        cp.display()
+        "  npc --team {} -n corca \"list all TODO comments in this project\"",
+        team_dir.display()
     );
 
     Ok(())

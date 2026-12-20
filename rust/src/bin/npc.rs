@@ -23,6 +23,43 @@ fn resolve_agent_tool(name: &str) -> Option<&'static str> {
     }
 }
 
+#[derive(Default)]
+struct CliOptions {
+    positional: Vec<String>,
+    model: Option<String>,
+    provider: Option<String>,
+    npc: Option<String>,
+    capture: bool,
+}
+
+fn take_value(args: &[String], index: &mut usize, flag: &str) -> Result<String> {
+    *index += 1;
+    args.get(*index)
+        .cloned()
+        .ok_or_else(|| npcrs::NpcError::Other(format!("Missing value for {flag}")))
+}
+
+fn parse_cli_options(args: &[String]) -> Result<CliOptions> {
+    let mut options = CliOptions::default();
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args[index].as_str();
+        match arg {
+            "-m" | "--model" => options.model = Some(take_value(args, &mut index, arg)?),
+            "-pr" | "--provider" => options.provider = Some(take_value(args, &mut index, arg)?),
+            "-n" | "--npc" => options.npc = Some(take_value(args, &mut index, arg)?),
+            // Team resolution happens in find_team_dir(); keep the flag out of the prompt.
+            "--team" => {
+                let _ = take_value(args, &mut index, arg)?;
+            }
+            "--capture" => options.capture = true,
+            _ => options.positional.push(args[index].clone()),
+        }
+        index += 1;
+    }
+    Ok(options)
+}
+
 fn resolve_agent_jinx(tool: &str) -> Option<String> {
     let name = format!("{}.jinx", tool);
     let team_dir = find_team_dir();
@@ -95,41 +132,11 @@ async fn main() -> Result<()> {
         return npcsh::agent_coders::run_agent_coder(first, None, npc_name.as_deref(), &extra);
     }
 
-    let mut positional: Vec<&str> = Vec::new();
-    let mut override_model: Option<String> = None;
-    let mut override_provider: Option<String> = None;
-    let mut override_npc: Option<String> = None;
-
-    let mut i = 1;
-    while i < args.len() {
-        let arg = args[i].as_str();
-        match arg {
-            "-m" | "--model" => {
-                if i + 1 < args.len() {
-                    override_model = Some(args[i + 1].clone());
-                    i += 2;
-                    continue;
-                }
-            }
-            "-pr" | "--provider" => {
-                if i + 1 < args.len() {
-                    override_provider = Some(args[i + 1].clone());
-                    i += 2;
-                    continue;
-                }
-            }
-            "-n" | "--npc" => {
-                if i + 1 < args.len() {
-                    override_npc = Some(args[i + 1].clone());
-                    i += 2;
-                    continue;
-                }
-            }
-            _ => {}
-        }
-        positional.push(arg);
-        i += 1;
-    }
+    let options = parse_cli_options(&args[1..])?;
+    let positional: Vec<&str> = options.positional.iter().map(String::as_str).collect();
+    let override_model = options.model;
+    let override_provider = options.provider;
+    let override_npc = options.npc;
 
     if let Some(file) = positional.first() {
         if *file == "init" {
@@ -176,7 +183,9 @@ async fn main() -> Result<()> {
         } else {
             let prompt = positional.join(" ");
             if prompt.is_empty() {
-                eprintln!("Usage: npc <prompt> [-n NPC] [-m MODEL] [-pr PROVIDER]");
+                eprintln!(
+                    "Usage: npc <prompt> [-n NPC] [-m MODEL] [-pr PROVIDER] [--team DIR] [--capture]"
+                );
                 eprintln!("       npc <file.npc|file.jinx|init> [args...]");
                 eprintln!("       npc <agent> [-n NPC] [-- <tool args>]");
                 eprintln!("       agents: claude, codex, gemini, opencode, aider, amp");
@@ -189,14 +198,67 @@ async fn main() -> Result<()> {
                 override_npc.as_deref(),
                 override_model.as_deref(),
                 override_provider.as_deref(),
+                options.capture,
             )
             .await;
         }
     }
 
-    eprintln!("Usage: npc <prompt> [-n NPC] [-m MODEL] [-pr PROVIDER]");
+    eprintln!("Usage: npc <prompt> [-n NPC] [-m MODEL] [-pr PROVIDER] [--team DIR] [--capture]");
     eprintln!("       npc <file.npc|file.jinx|init> [args...]");
     eprintln!("       npc <agent> [-n NPC] [-- <tool args>]");
     eprintln!("       agents: claude, codex, gemini, opencode, aider, amp");
     std::process::exit(1);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_cli_options;
+
+    fn args(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[test]
+    fn team_and_npc_flags_do_not_leak_into_the_task() {
+        let options = parse_cli_options(&args(&[
+            "--team",
+            "/tmp/example team",
+            "-n",
+            "corca",
+            "fix the parser",
+        ]))
+        .unwrap();
+        assert_eq!(options.positional, vec!["fix the parser"]);
+        assert_eq!(options.npc.as_deref(), Some("corca"));
+        assert!(!options.capture);
+    }
+
+    #[test]
+    fn supports_model_and_provider_flags_in_any_position() {
+        let options = parse_cli_options(&args(&[
+            "explain this",
+            "--model",
+            "test-model",
+            "-pr",
+            "test-provider",
+        ]))
+        .unwrap();
+        assert_eq!(options.positional, vec!["explain this"]);
+        assert_eq!(options.model.as_deref(), Some("test-model"));
+        assert_eq!(options.provider.as_deref(), Some("test-provider"));
+    }
+
+    #[test]
+    fn capture_mode_is_explicit() {
+        let options = parse_cli_options(&args(&["-n", "corca", "--capture", "task"])).unwrap();
+        assert!(options.capture);
+        assert_eq!(options.positional, vec!["task"]);
+    }
+
+    #[test]
+    fn missing_flag_values_are_errors() {
+        assert!(parse_cli_options(&args(&["hello", "--team"])).is_err());
+        assert!(parse_cli_options(&args(&["hello", "-n"])).is_err());
+    }
 }

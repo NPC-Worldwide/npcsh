@@ -51,7 +51,7 @@ context: |
   The npcsh NPC team is devoted to providing a safe and helpful environment...
 databases:
 - ~/npcsh_history.db
-forenpc: corca
+forenpc: enpisi
 mcp_servers: []
 providers: []
 available_executables:
