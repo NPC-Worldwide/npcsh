@@ -9,7 +9,11 @@
 
 ## The Team
 
-The bundled team ships with one default agent and several specialists. The default agent is `corca`, who acts as both the coding/shell specialist and the team orchestrator. Switch to an agent inside the shell with `/<agent>` or ask a one-off with `@<agent>`:
+The bundled team is led by `enpisi`, the default orchestrator. Enpisi understands requests,
+delegates focused tasks to specialists, reviews their output, and synthesizes the final response.
+`corca` is the coding/shell specialist; `alicanto` handles research, `kadiefa` exploration,
+`frederic` math and explanations, and `plonk` browser/desktop automation. Switch to an agent
+inside the shell with `/<agent>` or ask a one-off with `@<agent>`:
 
 ```bash
 npcsh> @corca refactor the auth module and add tests
@@ -28,9 +32,21 @@ See [Commands](commands.md) for the full built-in slash-command table.
 The CLI also exposes agents via `npc`:
 
 ```bash
-npc ./npc_team/corca.npc "what is the biggest file on my computer?"
-npc chat -n corca
+# Run a tool-enabled specialist agent turn in the current directory.
+npc --team /absolute/path/to/npc_team -n corca --capture "refactor the auth module and verify it"
+npc -n alicanto "summarize the last three papers on transformers"
+# Omit -n to use the team's forenpc (enpisi in the bundled team).
+npc "help me plan and implement this change"
+# Execute a specific workflow file with named or positional inputs.
+npc /absolute/path/to/file.jinx name=value
 ```
+
+The `npc -n NAME "task"` form runs a multi-turn agent loop, not a single chat response. It starts
+fresh and does not inherit the caller's conversation, so delegated tasks must include their context.
+An explicit `--team` overrides the saved team preference. `--capture` suppresses incremental
+rendering and emits the final answer on stdout, making it suitable for CLI delegation. One-shot
+sessions auto-approve their tool permissions. By contrast, `npc file.npc "prompt"` is
+standalone NPC chat and `npc file.jinx ...` is direct workflow execution, not an agent turn.
 
 ## Agent Coders
 

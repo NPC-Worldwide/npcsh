@@ -42,7 +42,7 @@ Optional but common: `model`, `provider`, `api_url`, `api_key`.
 ## Primary-Directive
 
 The directive is injected as the system message for every LLM call the NPC makes.
-It should be concise, specify when to act vs delegate, and list allowed tools.
+It should be concise, specify the role and constraints, and list allowed tools.
 It is editable in the team TUI NPCs tab by pressing Enter on the selected NPC.
 
 
@@ -65,8 +65,12 @@ The special spec `*` loads all team jinxes.
 ## Team-Role
 
 A team file (`npcsh.ctx`) declares `forenpc:` which is the default NPC at startup.
-Other NPCs can be addressed as `@name` in the shell or delegated to via the `delegate` jinx.
-NPCs share the team context but each maintains its own directive and model settings.
+Other NPCs can be addressed as `@name` in the shell or run as one-shot tool agents with
+`npc --team /absolute/team -n NAME --capture "complete task"`.
+NPCs share static team configuration but have separate directives and tool catalogs.
+CLI subagents start fresh processes and do not inherit the caller's conversation history.
+Keep orchestration with the forenpc and give each specialist a narrow role and minimal
+tools; specialists should return results rather than recursively delegating.
 
 
 ## Runtime-Access
@@ -79,4 +83,6 @@ There is no `db_conn` on the NPC; history is handled by the shell/server state.
 ## Available-Npcs
 
 The default npcsh team includes:
-corca (shell/code orchestrator), alicanto (deep research), kadiefa (exploratory), frederic (creative/math), plonk (browser/desktop automation).
+enpisi (forenpc and CLI orchestrator), corca (coding/shell implementation), alicanto
+(deep research and evidence), kadiefa (exploratory ideation), frederic (math, algorithms,
+and clear explanations), and plonk (browser/desktop automation).

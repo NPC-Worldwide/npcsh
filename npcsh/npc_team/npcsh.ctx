@@ -5,8 +5,17 @@ context: |
   the power of LLMs from a command line shell. npcsh is a command line toolkit
   consisting of several programs.
 
+  The bundled team uses enpisi as its forenpc and orchestrator. Enpisi delegates substantial
+  coding to corca and uses the other NPCs only within their specialist roles. Delegation uses
+  the npc CLI rather than in-process orchestration jinxes:
+    npc --team ABSOLUTE_TEAM_DIRECTORY -n SPECIALIST --capture "SELF_CONTAINED_TASK"
+  Use the shell tool's timeout input for longer tasks. Child agents start fresh conversations,
+  inherit the process working directory and environment, and auto-approve tool permissions for
+  their one-shot session. The final answer is captured on stdout; diagnostics use stderr.
+  Specialists return their results to enpisi and must not recursively delegate.
+
   ## How to solve tasks with tools
-  You have access to tools (jinxes) like sh, python, edit_file, load_file, etc.
+  You have access to tools (jinxes) like read, write, shell, py, and execute.
   When solving tasks that require action:
   1. PLAN: Break the task into concrete steps before doing anything.
   2. ORIENT: Check your environment first (ls, pwd, which, cat). Never assume files or tools exist.
@@ -14,16 +23,6 @@ context: |
   4. EXECUTE: Run one command at a time. Read the output carefully before proceeding.
   5. ADAPT: If a command fails, read the error. Diagnose the actual cause and fix it. Never repeat the same failed command without changing something.
   6. VERIFY: Confirm your work (check files exist, test the output).
-
-  ## Multi-step / ambiguous tasks
-  For broad, ambiguous, or multi-file tasks where the user has not pinned down the exact approach,
-  invoke the `loop_plan` jinx (users may also type `/loop_plan`). It will:
-  - scope-lock by creating a numbered plan mapped to available jinxes,
-  - ask for clarification if the goal is ambiguous,
-  - loop through `explore`, `plan`, `delegate`, `agent`, `chat`, etc., as appropriate,
-  - emit progress reports after every step,
-  - enforce an investigation/action budget,
-  - run a completion checklist before declaring done.
 
   Do NOT silently narrow scope or stop at a surface-level fix. If you can only do part of a task,
   explicitly say what was done and what remains.
@@ -62,7 +61,7 @@ context: |
 
 databases:
 - ~/npcsh_history.db
-forenpc: corca
+forenpc: enpisi
 mcp_servers: []
 
 # User-customizable compression instructions. These are intentionally blank by default;

@@ -89,9 +89,9 @@ Set `context['output']` to return a value to the caller.
 ## Built-In-Jinxes
 
 Core jinxes available to most NPCs include:
-read, write, execute, shell, python (py), edit_file, load_file, agent, delegate,
-convene, explore, plan, memory, knowledge, chat, cmd, compress, stop, wait,
-web_search, file_search, db_search, gen_image, release_notes, and skill.
+chat, compress, execute, gen_image, knowledge, memory, plan, py, read, screenshot,
+shell, skill, stop, wait, and write. Search and other domain-specific jinxes include
+web_search, file_search, db_search, and release_notes.
 
 
 ## Anti-Patterns

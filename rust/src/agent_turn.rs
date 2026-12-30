@@ -606,6 +606,7 @@ pub async fn run_stream_turn_with_interrupt(
     server_url: &str,
     save_history: bool,
     interrupt: Option<tokio::sync::mpsc::UnboundedReceiver<()>>,
+    no_render: bool,
     memory_scheduler: Option<&mut MemoryScheduler>,
     permission_prompt: Option<&(dyn Fn(&str) -> String + Sync)>,
 ) -> Result<String> {
@@ -706,7 +707,17 @@ pub async fn run_stream_turn_with_interrupt(
         "",
         std::env::consts::ARCH
     );
-    let context_info = format!("{}\n{}\n{}", path_cmd, ls_files, platform_info);
+    let team_info = kernel
+        .team
+        .source_dir
+        .as_deref()
+        .and_then(|dir| std::fs::canonicalize(dir).ok())
+        .map(|dir| format!("Team directory (full absolute path): {}", dir.display()))
+        .unwrap_or_else(|| "Team directory: unavailable".to_string());
+    let context_info = format!(
+        "{}\n{}\n{}\n{}",
+        path_cmd, ls_files, platform_info, team_info
+    );
 
     let tool_guidance = String::new();
 
@@ -854,15 +865,27 @@ pub async fn run_stream_turn_with_interrupt(
         &team_name_str,
     )));
 
-    let response = crate::stream_client::call_stream_with_sink(
-        client,
-        server_url,
-        &request,
-        permission_prompt,
-        interrupt,
-        live_persist::event_sink(&turn),
-    )
-    .await
+    let response = if no_render {
+        crate::stream_client::call_stream_with_sink_no_render(
+            client,
+            server_url,
+            &request,
+            permission_prompt,
+            interrupt,
+            live_persist::event_sink(&turn),
+        )
+        .await
+    } else {
+        crate::stream_client::call_stream_with_sink(
+            client,
+            server_url,
+            &request,
+            permission_prompt,
+            interrupt,
+            live_persist::event_sink(&turn),
+        )
+        .await
+    }
     .map_err(|e| NpcError::Other(e))?;
     let tool_results = response.tool_results.clone();
 
@@ -972,6 +995,7 @@ pub async fn run_stream_turn(
             server_url,
             save_history,
             None,
+            false,
             None,
             permission_prompt,
         )
@@ -1045,6 +1069,7 @@ pub async fn run_command_loop(
     client: &reqwest::Client,
     server_url: &str,
     command: &str,
+    capture: bool,
 ) -> Result<()> {
     let max_cmd_turns: usize = {
         let mut rng = rand::thread_rng();
@@ -1069,6 +1094,7 @@ pub async fn run_command_loop(
             server_url,
             true,
             Some(ctrl_c_receiver()),
+            capture,
             None,
             Some(&auto_approve),
         )
@@ -1084,7 +1110,7 @@ pub async fn run_command_loop(
                 return Ok(());
             }
             Ok(output) => {
-                last_output = output;
+                last_output = output.clone();
                 let tool_calls: Vec<npcrs::ToolCall> = kernel
                     .get_process(current_pid)
                     .and_then(|p| p.messages.iter().rev().find(|m| m.role == "assistant"))
@@ -1094,17 +1120,21 @@ pub async fn run_command_loop(
                 let terminal = tool_calls
                     .iter()
                     .any(|tc| tc.r#type == "function" && tc.function.name == "stop");
-                if tool_calls.is_empty() || terminal {
+                if tool_calls.is_empty() || (terminal && (!capture || !output.is_empty())) {
                     let streamed = kernel
                         .get_process(current_pid)
                         .map(|p| p.last_streamed)
                         .unwrap_or(false);
-                    if !streamed && !last_output.is_empty() {
+                    if (capture || !streamed) && !last_output.is_empty() {
                         println!("{}", last_output);
                     }
                     return Ok(());
                 }
-                turn_input = "The tool results are above. Call `stop` if the task is complete, otherwise take the next step.".to_string();
+                turn_input = if capture && terminal {
+                    "The `stop` tool has completed the work. Return your final report now without calling any more tools. Summarize changes, validation, and remaining work.".to_string()
+                } else {
+                    "The tool results are above. Call `stop` if the task is complete, otherwise take the next step.".to_string()
+                };
                 if turn == max_cmd_turns - 1 {
                     eprintln!(
                         "{YELLOW}Warning: reached max agent turns for -c command; stopping.{RESET}"
@@ -1121,7 +1151,7 @@ pub async fn run_command_loop(
         .get_process(current_pid)
         .map(|p| p.last_streamed)
         .unwrap_or(false);
-    if !streamed && !last_output.is_empty() {
+    if (capture || !streamed) && !last_output.is_empty() {
         println!("{}", last_output);
     }
     Ok(())
@@ -1132,9 +1162,9 @@ pub async fn run_command(
     npc_name: Option<&str>,
     override_model: Option<&str>,
     override_provider: Option<&str>,
+    capture: bool,
 ) -> Result<()> {
-    let server_url =
-        std::env::var("NPCSH_SERVER_URL").unwrap_or_else(|_| "http://127.0.0.1:5237".to_string());
+    let server_url = std::env::var("NPCSH_SERVER_URL").unwrap_or_else(|_| crate::server_url());
     let http_client = reqwest::Client::new();
 
     if let Err(e) = ensure_server_running(&http_client, &server_url).await {
@@ -1176,10 +1206,12 @@ pub async fn run_command(
                 Ok(new_pid) if new_pid != 0 => {
                     current_pid = new_pid;
                 }
-                _ => eprintln!(
-                    "{RED}Warning: NPC '{}' not found; using default.{RESET}",
-                    name
-                ),
+                _ => {
+                    return Err(NpcError::Other(format!(
+                        "NPC '{}' not found in the selected or registered teams",
+                        name
+                    )));
+                }
             }
         }
     }
@@ -1193,5 +1225,13 @@ pub async fn run_command(
         }
     }
 
-    run_command_loop(&mut kernel, current_pid, &http_client, &server_url, command).await
+    run_command_loop(
+        &mut kernel,
+        current_pid,
+        &http_client,
+        &server_url,
+        command,
+        capture,
+    )
+    .await
 }

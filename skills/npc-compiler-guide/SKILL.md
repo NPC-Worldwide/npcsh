@@ -44,8 +44,8 @@ NPC files use double-curly placeholders for jinx path resolution and ARE rendere
 ## Jinx-Path-Map
 
 The team builds `self._jinx_path_map` from the source paths of loaded jinxes.
-Example: `{ "edit_file": "lib/core/edit_file" }`.
-The `Jinx('edit_file')` helper resolves to that relative path string so NPC files stay portable.
+Example: `{ "read": "lib/core/read" }`.
+The `Jinx('read')` helper resolves to that relative path string so NPC files stay portable.
 
 
 ## Generated-Runner
